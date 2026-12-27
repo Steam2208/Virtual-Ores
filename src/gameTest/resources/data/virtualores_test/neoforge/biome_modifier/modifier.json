@@ -1,0 +1,6 @@
+{
+  "type": "neoforge:add_features",
+  "biomes": "minecraft:plains",
+  "features": "virtualores_test:modifier",
+  "step": "underground_ores"
+}

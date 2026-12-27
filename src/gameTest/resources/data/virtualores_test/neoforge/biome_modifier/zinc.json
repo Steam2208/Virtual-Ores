@@ -1,0 +1,6 @@
+{
+  "type": "neoforge:add_features",
+  "biomes": "#minecraft:is_overworld",
+  "features": "virtualores_test:zinc",
+  "step": "underground_ores"
+}

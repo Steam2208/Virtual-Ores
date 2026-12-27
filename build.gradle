@@ -1,0 +1,60 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.78'
+}
+
+version = '0.4.0'
+group = 'local.virtualores'
+base { archivesName = 'virtual-ores' }
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+sourceSets {
+    gameTest {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+
+neoForge {
+    version = '21.1.264'
+    addModdingDependenciesTo(sourceSets.gameTest)
+    mods {
+        virtualores { sourceSet sourceSets.main }
+        virtualores_test { sourceSet sourceSets.gameTest }
+    }
+    runs {
+        gameTestServer {
+            type = 'gameTestServer'
+            gameDirectory = file(providers.gradleProperty('virtualores.gameTestDir').getOrElse('run-gametest-filaments'))
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'virtualores_test'
+            systemProperty 'virtualores.requireFreshWorld', providers.gradleProperty('virtualores.requireFreshWorld').getOrElse('false')
+        }
+        client {
+            client()
+            gameDirectory = file('run-client')
+            systemProperty 'virtualores.uiSmoke', 'true'
+            programArguments.addAll('--width', '1280', '--height', '800')
+        }
+        server {
+            server()
+            gameDirectory = file('run-server')
+            programArgument '--nogui'
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs.add('-proc:none')
+}
+
+tasks.register('engineTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'local.virtualores.GeologyTest'
+    jvmArgs '-ea'
+}
+
+tasks.named('jar') { from('LICENSE') { into 'META-INF' } }
+
+tasks.named('check') { dependsOn 'engineTest' }

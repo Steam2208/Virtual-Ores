@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "local.virtualores.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["OreFeatureMixin", "LevelChunkMixin"],
+  "client": ["CreateWorldScreenMixin", "CreateWorldGameTabMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

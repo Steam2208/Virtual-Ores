@@ -1,0 +1,26 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="virtualores"
+version="0.4.0"
+displayName="Virtual Ores"
+description='''Opt-in per-world virtual ore profiles, modded block support and a pre-creation 3D geological preview. Dimension-scoped rules; custom generators require testing.'''
+
+[[dependencies.virtualores]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.264,21.2)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.virtualores]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1,1.21.2)"
+ordering="NONE"
+side="BOTH"
+
+[[mixins]]
+config="virtualores.mixins.json"
