@@ -8,6 +8,8 @@ import net.neoforged.neoforge.common.util.INBTSerializable;
 public final class ChunkLedger implements INBTSerializable<CompoundTag> {
     public boolean eligible;
     public boolean pending;
+    /** Only chunks initialized with natural exposure opt in; old chunks are never rescanned. */
+    public boolean naturalExposure;
     public int minY;
     public SpentMask spent = new SpentMask();
 
@@ -16,6 +18,7 @@ public final class ChunkLedger implements INBTSerializable<CompoundTag> {
         tag.putInt("version", Geology.STORAGE_VERSION);
         tag.putBoolean("eligible", eligible);
         tag.putBoolean("pending", pending);
+        tag.putBoolean("natural_exposure", naturalExposure);
         tag.putInt("min_y", minY);
         tag.putLongArray("spent", spent.words());
         return tag;
@@ -25,6 +28,7 @@ public final class ChunkLedger implements INBTSerializable<CompoundTag> {
         // Fail closed on incompatible geology, never regenerate exhausted ore under new rules.
         eligible = tag.getInt("version") == Geology.STORAGE_VERSION && tag.getBoolean("eligible");
         pending = tag.getInt("version") == Geology.STORAGE_VERSION && tag.getBoolean("pending");
+        naturalExposure = eligible && tag.getBoolean("natural_exposure");
         minY = tag.getInt("min_y");
         spent = new SpentMask(tag.getLongArray("spent"));
     }

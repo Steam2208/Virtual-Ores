@@ -27,6 +27,7 @@ public final class GeologyTest {
         chunkMaskPersistence();
         customProfiles();
         surfaceDepth();
+        survivalDensity();
         System.out.printf(java.util.Locale.ROOT, "PASS: %d geology/exhaustion checks in %.2f seconds%n", checks, (System.nanoTime() - start) / 1e9);
     }
 
@@ -233,6 +234,33 @@ public final class GeologyTest {
         }
         check(OreKind.surfaceDefaults().stream().allMatch(o->o.surfaceRelative),"new defaults not relative");
         System.out.println("SURFACE DEPTH ENGINE PASS: slopes, flat, void, unusual bottom, endpoints, candidates/layers/runtime, validation and legacy geometry");
+    }
+
+    private static void survivalDensity() {
+        var oldRules=OreKind.defaults().stream().map(o->o.relativeTo(64,-64)).toList();
+        var rules=OreKind.surfaceDefaults();
+        var terrain=new DepthHeight(-64,319,(x,z)->64);
+        long[] before=new long[8],after=new long[8];
+        for(long seed:new long[]{0,20261227,-9173}) {
+            var old=new Geology(seed,oldRules,2,terrain);
+            var balanced=new Geology(seed,rules,2,terrain);
+            for(var p:old.sample(-48,-64,-48,47,64,47,10000))
+                before[oldRules.indexOf(p.ore())]++;
+            for(var p:balanced.sample(-48,-64,-48,47,64,47,10000)) {
+                after[rules.indexOf(p.ore())]++;
+                check(balanced.oreAt(p.x(),p.y(),p.z())==p.ore(),"balanced preview/runtime mismatch");
+            }
+        }
+        for(int i=0;i<rules.size();i++) {
+            var ore=rules.get(i);var original=oldRules.get(i);
+            check(ore.minDepth==original.minDepth && ore.maxDepth==original.maxDepth,"balance changed heights");
+            check(after[i]>before[i],"balance did not increase "+ore.id);
+            System.out.printf(java.util.Locale.ROOT,"SURVIVAL DENSITY %s: %.2f -> %.2f blocks/chunk (flat solid terrain, 108 chunks)%n",
+                    ore.id,before[i]/108.0,after[i]/108.0);
+        }
+        check(after[6]>before[6]*2 && after[7]>before[7]*2,"starter resources still sparse");
+        check(after[7]>after[6] && after[6]>after[0] && after[5]>after[0],"common ores not more abundant than diamonds");
+        System.out.println("SURVIVAL BALANCE PASS: increased abundance, unchanged depth bands and deterministic preview/runtime");
     }
 
     private static void chunkMaskPersistence() {

@@ -24,11 +24,15 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 public final class UiSmoke {
     private static int stage,wait,ticks,pixelIndex,pixelReturn,pixelSelection;
     private static Screen pointerScreen;
-    private static int pointerFrames,lastFrameX,lastFrameY;
-    private static long pointerDeadline;
+    private static int pointerFrames,lastFrameX,lastFrameY,pointerTargetX,pointerTargetY;
+    private static long pointerDeadline,pointerRetryAt;
     @SubscribeEvent public static void rendered(net.neoforged.neoforge.client.event.ScreenEvent.Render.Post event) {
         if(event.getScreen()==pointerScreen) {
-            pointerFrames++;lastFrameX=event.getMouseX();lastFrameY=event.getMouseY();
+            lastFrameX=event.getMouseX();lastFrameY=event.getMouseY();
+            // Count only consecutive frames where the real OS cursor reached its target.
+            if(Math.abs(lastFrameX-pointerTargetX)<=1 && Math.abs(lastFrameY-pointerTargetY)<=1)
+                pointerFrames++;
+            else pointerFrames=0;
         }
     }
     private static Object pixelSamples;
@@ -573,13 +577,19 @@ public final class UiSmoke {
     private static Object hoverSamples;
     private static String hoverKey;
     private static void movePointer(Screen screen,int x,int y) {
-        var window=Minecraft.getInstance().getWindow();
         pointerScreen=screen;pointerFrames=0;pointerDeadline=System.nanoTime()+10_000_000_000L;
-        // GLFW silently ignores cursor warps for an unfocused window. Bring only our test client forward.
+        pointerTargetX=x;pointerTargetY=y;
+        warpPointer();
+    }
+    private static void warpPointer() {
+        var window=Minecraft.getInstance().getWindow();
+        // Focus delivery can be asynchronous; retry only native input, never hover state.
         org.lwjgl.glfw.GLFW.glfwFocusWindow(window.getWindow());
         org.lwjgl.glfw.GLFW.glfwPollEvents();
         org.lwjgl.glfw.GLFW.glfwSetCursorPos(window.getWindow(),
-                x*(double)window.getScreenWidth()/screen.width,y*(double)window.getScreenHeight()/screen.height);
+                pointerTargetX*(double)window.getScreenWidth()/pointerScreen.width,
+                pointerTargetY*(double)window.getScreenHeight()/pointerScreen.height);
+        pointerRetryAt=System.nanoTime()+500_000_000L;
     }
     private static void startHoverCheck(OreSetupScreen screen) throws ReflectiveOperationException {
         Object preview=field(screen,"preview");
@@ -734,7 +744,8 @@ public final class UiSmoke {
         var footer=screen.children().stream().filter(x -> x instanceof Button).map(x -> (Button)x)
                 .filter(b -> b.getMessage().getString().equals(Component.translatable("selectWorld.create").getString()))
                 .findFirst().orElseThrow();
-        if(button.getY()<0 || button.getBottom()>footer.getY())throw new AssertionError("World entry overlaps footer");
+        if(button.getY()<0 || button.getBottom()>footer.getY())throw new AssertionError("World entry overlaps footer; screen="
+                +screen.width+"x"+screen.height+", entry="+button.getY()+".."+button.getBottom()+", footer="+footer.getY());
         var navigation=(net.minecraft.client.gui.components.tabs.TabNavigationBar)field(screen,"tabNavigationBar");
         for(int tab:List.of(1,2)) {
             navigation.selectTab(tab,false);
@@ -774,6 +785,28 @@ public final class UiSmoke {
         if(!chunk.hasData(VirtualOres.LEDGER))throw new AssertionError("Initial spawn chunk was generated before activation");
         for(int i=0;i<64 && runtime.ledger(chunk)==null;i++)runtime.tick();
         if(runtime.ledger(chunk)==null)throw new AssertionError("Initial spawn chunk did not finalize");
+        if(!runtime.ledger(chunk).naturalExposure)throw new AssertionError("New spawn chunk did not opt into natural exposure");
+        int visible=0;
+        var position=new net.minecraft.core.BlockPos.MutableBlockPos();
+        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++) {
+            var terrain=level.getChunkSource().getChunkNow(chunk.getPos().x+dx,chunk.getPos().z+dz);
+            var ledger=runtime.ledger(terrain);
+            if(ledger==null || !ledger.naturalExposure)continue;
+            for(int y=level.getMinBuildHeight();y<level.getMaxBuildHeight();y++)
+                for(int x=0;x<16;x++)for(int z=0;z<16;z++) {
+                    position.set(terrain.getPos().getMinBlockX()+x,y,terrain.getPos().getMinBlockZ()+z);
+                    if(!runtime.palette.ore(terrain.getBlockState(position)))continue;
+                    if(!runtime.spent(ledger,position))throw new AssertionError("Natural world ore missing exhaustion bit");
+                    for(var direction:net.minecraft.core.Direction.values()) {
+                        var neighbor=position.relative(direction);var adjacent=runtime.loadedChunk(neighbor);
+                        if(adjacent==null)continue;
+                        var state=adjacent.getBlockState(neighbor);
+                        if(state.isAir() || !state.getFluidState().isEmpty()) {visible++;break;}
+                    }
+                }
+        }
+        if(visible==0)throw new AssertionError("No naturally visible ore in actual new-world spawn terrain");
+        VirtualOres.LOG.info("UI NATURAL EXPOSURE WORLD PASS: {} real ore blocks exposed beside air/fluid in loaded spawn terrain; exhaustion persisted",visible);
         var root=server.getCommands().getDispatcher().getRoot().getChild("vore");
         if(root==null || root.getChild("enable")!=null || root.getChild("disable")!=null)
             throw new AssertionError("Test activation commands remain in real server dispatcher");
@@ -797,7 +830,10 @@ public final class UiSmoke {
             // not just ticks, before checking native-cursor isolation and its framebuffer.
             if(pointerScreen!=null) {
                 if(pointerFrames<2) {
-                    if(System.nanoTime()>pointerDeadline)throw new AssertionError("No rendered frames after moving cursor");
+                    long now=System.nanoTime();
+                    if(now>pointerDeadline)throw new AssertionError("Real cursor did not reach target "
+                            +pointerTargetX+","+pointerTargetY+"; last frame="+lastFrameX+","+lastFrameY);
+                    if(now>=pointerRetryAt)warpPointer();
                     return;
                 }
                 pointerScreen=null;

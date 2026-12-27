@@ -62,9 +62,22 @@ public final class OreKind {
     public static OreKind[] values() { return LEGACY.toArray(OreKind[]::new); }
     public static List<OreKind> defaults() { return LEGACY; }
     public static List<OreKind> surfaceDefaults() {
-        // Preserve the old relative ordering, normalized against the familiar Y=64 surface / Y=-64 bottom.
-        // These are editable game defaults, not a claim to import arbitrary mods' native height rules.
-        return LEGACY.stream().map(o -> o.relativeTo(64,-64)).toList();
+        // New-world survival defaults. Saved rules and the legacy constants above stay unchanged.
+        // Vanilla-inspired abundance, not a copy of vanilla veins, heights or biome restrictions.
+        return LEGACY.stream().map(o -> {
+            double[] balance=switch(o.id) {
+                case "diamond" -> new double[]{.40,2.5,4};
+                case "emerald" -> new double[]{.12,1.8,2.8};
+                case "gold" -> new double[]{.55,3.5,5.5};
+                case "lapis" -> new double[]{.55,3,4.5};
+                case "redstone" -> new double[]{.95,6,9};
+                case "copper" -> new double[]{.95,5,8};
+                case "iron" -> new double[]{1,7,9.5};
+                case "coal" -> new double[]{1,12,12};
+                default -> throw new IllegalStateException(o.id);
+            };
+            return o.configured(o.enabled,o.minY,o.maxY,balance[0],balance[1],balance[2],o.hostId).relativeTo(64,-64);
+        }).toList();
     }
     public OreKind withDepth(double near, double far) {
         return new OreKind(id,label,blockId,deepBlockId,hostId,minY,maxY,chance,minRadius,maxRadius,salt,color,enabled,dimensionId,true,near,far);

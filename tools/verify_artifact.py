@@ -6,7 +6,7 @@ import sys
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-source = root / 'build/libs/virtual-ores-0.4.0.jar'
+source = root / 'build/libs/virtual-ores-0.4.1.jar'
 target = root.parent / 'mods' / source.name
 with zipfile.ZipFile(source) as archive:
     names = archive.namelist()
@@ -36,7 +36,7 @@ with zipfile.ZipFile(source) as archive:
             or mixins.get('client') != ['CreateWorldScreenMixin', 'CreateWorldGameTabMixin']):
         raise RuntimeError('Unexpected common/client Mixin configuration')
     metadata = archive.read('META-INF/neoforge.mods.toml').decode('utf-8')
-    if 'version="0.4.0"' not in metadata:
+    if 'version="0.4.1"' not in metadata:
         raise RuntimeError('Unexpected artifact version')
 
 payload = source.read_bytes()

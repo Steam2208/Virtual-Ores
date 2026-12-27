@@ -137,6 +137,7 @@ public final class RuntimeGameTests {
         require(level.getBlockState(target).is(Blocks.STONE), "non-virtual old chunks remain unchanged");
 
         // Simulate the pending-new-chunk finalization path, including noise-vein raw resource blocks.
+        level.setBlock(neighbor, Blocks.STONE.defaultBlockState(), 3);
         BlockPos raw = target.above();
         level.setBlock(target, Blocks.IRON_ORE.defaultBlockState(), 3);
         level.setBlock(raw, Blocks.RAW_COPPER_BLOCK.defaultBlockState(), 3);
@@ -188,9 +189,104 @@ public final class RuntimeGameTests {
         require(root.getChild("enable")==null && root.getChild("disable")==null,
                 "test enable and disable commands are absent from the real dispatcher");
 
+        naturalExposure(runtime,target);
         runtime.settings.setEnabled(false);
         require(!VirtualOres.enabled(level), "disable immediately stops worldgen suppression");
         helper.succeed();
+    }
+
+    private static void naturalExposure(RuntimeWorld runtime,BlockPos target) {
+        ServerLevel level=runtime.level;
+        LevelChunk chunk=level.getChunkAt(target);
+        RuntimeWorld isolated=new RuntimeWorld(level);
+        int loaded=level.getChunkSource().getLoadedChunksCount();
+        // Synthetic generated terrain: construct it before attaching pending metadata.
+        for(var opening:java.util.List.of(Blocks.AIR,Blocks.CAVE_AIR,Blocks.WATER)) {
+            for(var direction:java.util.List.of(net.minecraft.core.Direction.EAST,net.minecraft.core.Direction.UP,net.minecraft.core.Direction.DOWN)) {
+            prepareNatural(level,target);
+            level.setBlock(target.relative(direction),opening.defaultBlockState(),3);
+            ChunkLedger pending=new ChunkLedger();pending.pending=true;pending.minY=level.getMinBuildHeight();
+            chunk.setData(VirtualOres.LEDGER,pending);
+            isolated.fresh.add(chunk);isolated.tick();
+            require(OreBlocks.ore(level.getBlockState(target)),"initial natural exposure materializes ore beside "+opening+" "+direction);
+            require(runtime.spent(runtime.ledger(chunk),target),"natural exposure persists exhaustion beside "+opening+" "+direction);
+            }
+        }
+        var tag=runtime.ledger(chunk).serializeNBT(level.registryAccess());
+        var restored=new ChunkLedger();restored.deserializeNBT(level.registryAccess(),tag);
+        require(restored.naturalExposure,"natural exposure opt-in survives chunk NBT");
+        tag.remove("natural_exposure");restored.deserializeNBT(level.registryAccess(),tag);
+        require(!restored.naturalExposure,"old chunk NBT never opts into natural rescans");
+
+        prepareNatural(level,target);
+        ChunkLedger pending=new ChunkLedger();pending.pending=true;pending.minY=level.getMinBuildHeight();
+        chunk.setData(VirtualOres.LEDGER,pending);
+        level.setBlock(target.east(),Blocks.AIR.defaultBlockState(),3);
+        require(runtime.spent(pending,target.east()),"pending player opening is tracked");
+        isolated.fresh.add(chunk);isolated.tick();
+        require(level.getBlockState(target).is(Blocks.STONE),"pending player-created air is not treated as natural air");
+
+        prepareNatural(level,target);
+        level.setBlock(target.east(),Blocks.AIR.defaultBlockState(),3);
+        pending=new ChunkLedger();pending.pending=true;pending.minY=level.getMinBuildHeight();
+        chunk.setData(VirtualOres.LEDGER,pending);
+        level.setBlock(target,Blocks.AIR.defaultBlockState(),3);
+        level.setBlock(target,Blocks.STONE.defaultBlockState(),3);
+        isolated.fresh.add(chunk);isolated.tick();
+        require(level.getBlockState(target).is(Blocks.STONE),"natural scan never regenerates a spent or replaced host");
+
+        prepareNatural(level,target);
+        level.setBlock(target.east(),Blocks.AIR.defaultBlockState(),3);
+        var old=new ChunkLedger();old.eligible=true;old.minY=level.getMinBuildHeight();chunk.setData(VirtualOres.LEDGER,old);
+        isolated.fresh.add(chunk);isolated.borderChecks.add(chunk);isolated.tick();
+        require(level.getBlockState(target).is(Blocks.STONE) && !old.naturalExposure,"old eligible terrain is not retroactively exposed");
+        require(level.getChunkSource().getLoadedChunksCount()==loaded,"natural exposure never loads or generates neighboring chunks");
+        naturalBorder(runtime,target);
+    }
+
+    private static void naturalBorder(RuntimeWorld runtime,BlockPos origin) {
+        var level=runtime.level;
+        var chunk=level.getChunkAt(origin);
+        RuntimeWorld isolated;
+        var store=level.getDataStorage();
+        var fixture=OreKind.IRON.configured(true,-60,192,1,12,12,OreKind.IRON.hostId);
+        store.set(WorldSettings.FILE,new WorldSettings(new local.virtualores.OreProfile(true,java.util.List.of(fixture))));
+        try {isolated=new RuntimeWorld(level);} finally {store.set(WorldSettings.FILE,runtime.settings);}
+        BlockPos target=null;
+        int x=chunk.getPos().getMaxBlockX();
+        for(int y=-60;y<=192 && target==null;y++)
+            for(int z=chunk.getPos().getMinBlockZ()+2;z<=chunk.getPos().getMaxBlockZ()-2;z++)
+                if(isolated.geology.oreAt(x,y,z)!=null) {target=new BlockPos(x,y,z);break;}
+        require(target!=null,"found deterministic boundary ore fixture");
+        var neighbor=level.getChunkAt(target.east());
+        var neighborData=new ChunkLedger();neighborData.eligible=true;neighborData.naturalExposure=true;neighborData.minY=level.getMinBuildHeight();
+        neighbor.setData(VirtualOres.LEDGER,new ChunkLedger());
+        prepareNatural(level,target);
+        level.setBlock(target.east(),Blocks.AIR.defaultBlockState(),3);
+        neighbor.setData(VirtualOres.LEDGER,neighborData);
+        var data=new ChunkLedger();data.eligible=true;data.naturalExposure=true;data.minY=level.getMinBuildHeight();
+        chunk.setData(VirtualOres.LEDGER,data);
+        int loaded=level.getChunkSource().getLoadedChunksCount();
+        // An old/untracked neighbor may contain player-created air, so never trust it.
+        neighbor.setData(VirtualOres.LEDGER,new ChunkLedger());
+        isolated.borderChecks.add(neighbor);isolated.tick();
+        require(level.getBlockState(target).is(Blocks.STONE),"old untracked neighbor air is not treated as a natural opening");
+        neighbor.setData(VirtualOres.LEDGER,neighborData);
+        // Same path as a neighbor loading after our chunk was initialized, also after save/reload.
+        isolated.borderChecks.add(neighbor);isolated.tick();
+        require(OreBlocks.ore(level.getBlockState(target)),"late neighbor load reveals ore across the chunk boundary");
+        long count=isolated.revealed;
+        level.setBlock(target,Blocks.AIR.defaultBlockState(),3);
+        level.setBlock(target,Blocks.STONE.defaultBlockState(),3);
+        isolated.borderChecks.add(neighbor);isolated.tick();
+        require(level.getBlockState(target).is(Blocks.STONE) && count==isolated.revealed,"boundary reload cannot regenerate exhausted ore");
+        require(level.getChunkSource().getLoadedChunksCount()==loaded,"boundary checks never load chunks");
+    }
+
+    private static void prepareNatural(ServerLevel level,BlockPos target) {
+        level.getChunkAt(target).setData(VirtualOres.LEDGER,new ChunkLedger());
+        for(BlockPos pos:BlockPos.betweenClosed(target.offset(-1,-1,-1),target.offset(1,1,1)))
+            level.setBlock(pos,Blocks.STONE.defaultBlockState(),3);
     }
 
     private static void surfaceDepthProfiles(ServerLevel level) {
@@ -235,6 +331,12 @@ public final class RuntimeGameTests {
                     && column.getBlock(surface).getFluidState().isEmpty(),"Nether depth uses solid cave floor below roof at x="+x);
         }
         require(seen[0]>0,"Nether surface fixtures contain a cave floor");
+        var oldDefaults=new local.virtualores.OreProfile(true,OreKind.defaults().stream().map(o->o.relativeTo(64,-64)).toList());
+        var oldReloaded=local.virtualores.OreProfile.load(oldDefaults.save());
+        require(oldReloaded.save().equals(oldDefaults.save())
+                && oldReloaded.rules().getLast().chance==.85 && oldReloaded.rules().getLast().maxRadius==4.8,
+                "saved v2 density remains unchanged after new default balance");
+        require(!oldReloaded.save().equals(local.virtualores.OreProfile.defaults().save()),"new defaults do not overwrite saved v2 rules");
         require(local.virtualores.OreProfile.defaults().rules().stream().allMatch(o->o.surfaceRelative),
                 "new worlds default to surface depth");
         require(WorldSettings.factoryFor(true).constructor().get().profile().rules().stream().noneMatch(o->o.surfaceRelative),
@@ -366,6 +468,8 @@ public final class RuntimeGameTests {
         for (Geology.Vein vein : runtime.geology.candidates(iron,
                 origin.getX() - 48, runtime.geology.minimumY(iron), origin.getZ() - 48, origin.getX() + 48, runtime.geology.maximumY(iron), origin.getZ() + 48)) {
             BlockPos p = BlockPos.containing(vein.x(), vein.y(), vein.z());
+            if (p.getY()<runtime.level.getMinBuildHeight()+1 || p.getY()>=runtime.level.getMaxBuildHeight()-1) continue;
+            if ((p.getX()&15)<2 || (p.getX()&15)>13 || (p.getZ()&15)<2 || (p.getZ()&15)>13) continue;
             if (runtime.loadedChunk(p) != null && runtime.loadedChunk(p.east()) != null
                     && runtime.geology.oreAt(p.getX(), p.getY(), p.getZ()) == iron) return p;
         }

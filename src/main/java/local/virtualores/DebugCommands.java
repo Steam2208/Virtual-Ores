@@ -75,20 +75,20 @@ public final class DebugCommands {
     }
 
     private static int help(CommandSourceStack source) {
-        tell(source, "Версия 0.4.0: отдельные правила руд для каждого измерения. Нужны читы/права оператора.");
+        tell(source, "Версия 0.4.1: отдельные правила руд для каждого измерения. Нужны читы/права оператора.");
         tell(source, "В новых мирах режим включён по умолчанию; настройте его до создания мира на экране «Виртуальные руды…».");
         tell(source, "/vore find diamond [радиус 16–128] — найти ещё не вскрытую руду в ЗАГРУЖЕННЫХ новых чанках.");
         tell(source, "/vore show diamond [радиус] — частицы на 30 секунд; /vore stop — убрать маркеры.");
         tell(source, "/vore probe [x y z] — проверить блок (без координат: под прицелом); /vore status — состояние.");
         tell(source, "Доступные руды: подсказки после /vore find. Модовые ID пишутся целиком: mod:ore.");
         tell(source, "Для проверки создайте новый мир: spectator → /tp @s 10000 -40 10000 → find diamond. Команда включения не нужна.");
-        tell(source, "Частицы НЕ видны сквозь камень: смотрите изнутри породы в spectator. Для проявления сломайте СОСЕДНИЙ блок.");
+        tell(source, "Частицы НЕ видны сквозь камень. В новых чанках руда у воздуха/воды видна сразу; закрытую вскрывайте через СОСЕДНИЙ блок.");
         return 1;
     }
 
     private static int status(CommandSourceStack source) throws CommandSyntaxException {
         RuntimeWorld s = runtime(source, false);
-        tell(source, "0.4.0 / геология v" + s.geology.version() + "; " + (s.settings.enabled() ? "ВКЛЮЧЕНО" : "ВЫКЛЮЧЕНО")
+        tell(source, "0.4.1 / геология v" + s.geology.version() + "; " + (s.settings.enabled() ? "ВКЛЮЧЕНО" : "ВЫКЛЮЧЕНО")
                 + "; измерение: " + s.level.dimension().location() + "; активных руд: " + s.geology.ores().size()
                 + "; проявлено за запуск: " + s.revealed + "; удалено при подготовке новых чанков: " + s.stripped
                 + "; подготовка чанков: " + s.fresh.size() + "; очередь вскрытия: " + s.backlog() + "; пропущено при переполнении: " + s.dropped);

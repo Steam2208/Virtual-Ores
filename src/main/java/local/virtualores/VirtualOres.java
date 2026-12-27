@@ -38,7 +38,7 @@ public final class VirtualOres {
         NeoForge.EVENT_BUS.addListener(this::serverTick);
         NeoForge.EVENT_BUS.addListener(this::commands);
         NeoForge.EVENT_BUS.addListener(this::serverStopped);
-        LOG.info("Virtual Ores 0.4.0 loaded. New worlds enabled before spawn generation; saved profiles preserved; /vore help.");
+        LOG.info("Virtual Ores 0.4.1 loaded. New-world survival balance and natural air/fluid exposure; saved profiles preserved; /vore help.");
     }
 
     public static RuntimeWorld world(ServerLevel level) { return WORLDS.get(level); }
@@ -69,12 +69,16 @@ public final class VirtualOres {
             }
             // Persist pending initialization: unloading/restarting must not strand oreless chunks.
             if (chunk.hasData(LEDGER) && chunk.getData(LEDGER).pending) state.fresh.add(chunk);
+            else if (enabled(level)) state.borderChecks.add(chunk);
         }
     }
     private void chunkUnload(ChunkEvent.Unload event) {
         if (event.getLevel() instanceof ServerLevel level) {
             RuntimeWorld state = world(level);
-            if (state != null) state.fresh.remove(event.getChunk());
+            if (state != null) {
+                state.fresh.remove(event.getChunk());
+                state.borderChecks.remove(event.getChunk());
+            }
         }
     }
     private void serverTick(ServerTickEvent.Post event) {

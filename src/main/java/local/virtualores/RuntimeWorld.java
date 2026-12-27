@@ -22,6 +22,7 @@ public final class RuntimeWorld {
     public final OreBlocks.Palette palette;
     private final boolean configured;
     public final ConcurrentLinkedQueue<LevelChunk> fresh = new ConcurrentLinkedQueue<>();
+    public final ConcurrentLinkedQueue<LevelChunk> borderChecks = new ConcurrentLinkedQueue<>();
     private final ArrayDeque<BlockPos> exposureQueue = new ArrayDeque<>();
     private final Set<Long> queued = new HashSet<>();
     private int muted, immediate;
@@ -99,7 +100,9 @@ public final class RuntimeWorld {
         for (Direction direction : DIRECTIONS) reveal(source.relative(direction));
     }
 
-    private void reveal(BlockPos pos) {
+    private void reveal(BlockPos pos) { reveal(pos,3); }
+
+    private void reveal(BlockPos pos, int flags) {
         if (level.isOutsideBuildHeight(pos)) return;
         LevelChunk chunk = loadedChunk(pos);
         ChunkLedger data = ledger(chunk);
@@ -110,7 +113,7 @@ public final class RuntimeWorld {
         if (kind == null || !palette.host(kind, old)) return;
         muted++;
         try {
-            if (level.setBlock(pos, palette.state(kind, old, pos.getY()), 3)) {
+            if (level.setBlock(pos, palette.state(kind, old, pos.getY()), flags)) {
                 mark(chunk, data, pos);
                 revealed++;
             }
@@ -143,15 +146,70 @@ public final class RuntimeWorld {
             }
             data.eligible = true;
             data.pending = false;
+            data.naturalExposure = true;
             chunk.setData(VirtualOres.LEDGER, data);
             chunk.setUnsaved(true);
         } finally { muted--; }
+        revealNatural(chunk, null);
+        borderChecks.add(chunk);
+    }
+
+    /** Scan new terrain once, then only the shared face when a neighbor becomes available. */
+    private void revealNatural(LevelChunk chunk, Direction face) {
+        ChunkLedger data=ledger(chunk);
+        if(data==null || !data.naturalExposure)return;
+        int minX=chunk.getPos().getMinBlockX(),minZ=chunk.getPos().getMinBlockZ();
+        int loX=face==Direction.EAST?15:0,hiX=face==Direction.WEST?0:15;
+        int loZ=face==Direction.SOUTH?15:0,hiZ=face==Direction.NORTH?0:15;
+        var pos=new BlockPos.MutableBlockPos();
+        var neighbor=new BlockPos.MutableBlockPos();
+        var sections=chunk.getSections();
+        for(int section=0;section<sections.length;section++) {
+            var cells=sections[section];
+            if(!cells.maybeHas(palette::anyHost))continue;
+            int baseY=level.getMinBuildHeight()+section*16;
+            for(int y=0;y<16;y++)for(int z=loZ;z<=hiZ;z++)for(int x=loX;x<=hiX;x++) {
+                BlockState host=cells.getBlockState(x,y,z);
+                if(!palette.anyHost(host))continue;
+                pos.set(minX+x,baseY+y,minZ+z);
+                if(spent(data,pos))continue;
+                for(Direction direction:DIRECTIONS) {
+                    if(face!=null && direction!=face)continue;
+                    neighbor.setWithOffset(pos,direction);
+                    if(level.isOutsideBuildHeight(neighbor))continue;
+                    LevelChunk adjacent=(neighbor.getX()>>4)==chunk.getPos().x && (neighbor.getZ()>>4)==chunk.getPos().z
+                            ?chunk:loadedChunk(neighbor);
+                    if(adjacent==null)continue; // Never interpret an unloaded neighbor as air.
+                    BlockState open=adjacent.getBlockState(neighbor);
+                    if(!open.isAir() && open.getFluidState().isEmpty())continue;
+                    ChunkLedger adjacentData=adjacent.hasData(VirtualOres.LEDGER)?adjacent.getData(VirtualOres.LEDGER):null;
+                    // A cross-chunk opening is trusted only after that chunk was finalized by us;
+                    // an untracked/old chunk may contain a player-made opening.
+                    if(adjacent!=chunk && (adjacentData==null || !adjacentData.naturalExposure))continue;
+                    // A player-created opening while initialization was pending is not natural air.
+                    if(adjacentData!=null && adjacentData.minY==level.getMinBuildHeight() && spent(adjacentData,neighbor))continue;
+                    // Client/light update, but no neighbor/shape recursion into unloaded chunks.
+                    reveal(pos,net.minecraft.world.level.block.Block.UPDATE_CLIENTS | net.minecraft.world.level.block.Block.UPDATE_KNOWN_SHAPE);
+                    break;
+                }
+            }
+        }
+    }
+
+    private void revealBorders(LevelChunk chunk) {
+        for(Direction direction:DIRECTIONS) {
+            if(direction.getAxis().isVertical())continue;
+            LevelChunk neighbor=level.getChunkSource().getChunkNow(chunk.getPos().x+direction.getStepX(),chunk.getPos().z+direction.getStepZ());
+            if(neighbor==null)continue;
+            revealNatural(chunk,direction);
+            revealNatural(neighbor,direction.getOpposite());
+        }
     }
 
     public void tick() {
         immediate = 0;
         if (!settings.enabled() || !configured()) {
-            exposureQueue.clear(); queued.clear(); return;
+            exposureQueue.clear(); queued.clear(); borderChecks.clear(); return;
         }
         // ChunkEvent.Load can fire before FULL. Delay ALL chunk/level interactions until a later tick.
         for (int i = 0, count = Math.min(4, fresh.size()); i < count; i++) {
@@ -160,6 +218,12 @@ public final class RuntimeWorld {
             LevelChunk current = level.getChunkSource().getChunkNow(chunk.getPos().x, chunk.getPos().z);
             if (current == chunk) initialize(chunk);
             else fresh.add(chunk); // Unload events remove abandoned entries.
+        }
+        for(int i=0,count=Math.min(4,borderChecks.size());i<count;i++) {
+            LevelChunk chunk=borderChecks.poll();
+            if(chunk==null)break;
+            if(level.getChunkSource().getChunkNow(chunk.getPos().x,chunk.getPos().z)==chunk)revealBorders(chunk);
+            else borderChecks.add(chunk);
         }
         for (int i = 0; i < 256 && !exposureQueue.isEmpty(); i++) {
             BlockPos pos = exposureQueue.remove();
