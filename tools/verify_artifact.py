@@ -15,6 +15,7 @@ with zipfile.ZipFile(source) as archive:
     required = {'META-INF/neoforge.mods.toml', 'virtualores.mixins.json',
                 'META-INF/LICENSE', 'local/virtualores/VirtualOres.class',
                 'local/virtualores/OreProfile.class', 'local/virtualores/WorldProfileIO.class',
+                'local/virtualores/WorldPresets.class',
                 'local/virtualores/FilamentField.class',
                 'local/virtualores/DepthHeight.class', 'local/virtualores/TerrainSurface.class',
                 'local/virtualores/client/OreSetupScreen.class',

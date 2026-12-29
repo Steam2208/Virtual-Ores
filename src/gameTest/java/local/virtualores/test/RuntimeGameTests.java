@@ -48,6 +48,54 @@ public final class RuntimeGameTests {
         VirtualOres.LOG.info("GAME TEST PASS: {}", message);
     }
 
+    private static void worldPresetIsolation(ServerLevel level) {
+        String initial = local.virtualores.WorldPresets.encode(local.virtualores.WorldPresets.defaults());
+        CompoundTag stored = VirtualOres.world(level).settings.save(new CompoundTag(), level.registryAccess());
+        java.nio.file.Path temporary = null;
+        try {
+            var installed = net.neoforged.fml.loading.FMLPaths.CONFIGDIR.get().resolve(local.virtualores.WorldPresets.FILE);
+            require(java.nio.file.Files.isRegularFile(installed)
+                    && local.virtualores.WorldPresets.encode(local.virtualores.WorldPresets.loadOrCreate(installed)).equals(initial),
+                    "mod startup creates and reads the complete installation preset file");
+            temporary = java.nio.file.Files.createTempFile("virtualores-preset-isolation-", ".json");
+            var custom = new local.virtualores.OreProfile(false, java.util.List.of(
+                    OreKind.IRON.configured(true, -32, 48, .67, 2.5, 5, "minecraft:stone").withDepth(15.5, 86.25)));
+            String encoded = local.virtualores.WorldPresets.encode(custom);
+            java.nio.file.Files.writeString(temporary, encoded);
+            local.virtualores.WorldPresets.initialize(temporary);
+            WorldSettings created = WorldSettings.factoryFor(false).constructor().get();
+            require(!created.enabled() && created.profile().rules().size() == 1
+                    && created.profile().rules().getFirst().minDepth == 15.5,
+                    "new save uses the configured switch, exact rule list and fractional depth");
+            require(local.virtualores.WorldPresets.encode(new WorldSettings().profile()).equals(encoded),
+                    "direct new-world settings use the installation preset");
+            WorldSettings existing = WorldSettings.factoryFor(true).constructor().get();
+            require(!existing.enabled() && !existing.profile().rules().getFirst().surfaceRelative,
+                    "existing save without a profile ignores installation defaults and stays disabled");
+            require(WorldSettings.load(stored, level.registryAccess()).save(new CompoundTag(), level.registryAccess()).equals(stored),
+                    "saved world NBT is unchanged by a different installation preset");
+            CompoundTag withoutProfile = stored.copy(); withoutProfile.remove("profile");
+            require(WorldSettings.load(withoutProfile, level.registryAccess()).profile().geologyVersion() == 1,
+                    "legacy saved settings without profile keep legacy geology, not config rules");
+            java.nio.file.Files.writeString(temporary, initial);
+            local.virtualores.WorldPresets.initialize(temporary);
+            require(local.virtualores.WorldPresets.encode(created.profile()).equals(encoded)
+                    && !created.enabled() && VirtualOres.world(level).settings.save(new CompoundTag(), level.registryAccess()).equals(stored),
+                    "changing defaults cannot mutate a captured profile or the live world's settings");
+            VirtualOres.LOG.info("WORLD PRESETS RUNTIME PASS: startup file, new defaults and saved-world isolation");
+        } catch (java.io.IOException e) {
+            throw new AssertionError("Preset file integration failed", e);
+        } finally {
+            if (temporary != null) {
+                try {
+                    java.nio.file.Files.writeString(temporary, initial);
+                    local.virtualores.WorldPresets.initialize(temporary);
+                    java.nio.file.Files.delete(temporary);
+                } catch (java.io.IOException e) { throw new AssertionError("Could not restore test preset", e); }
+            }
+        }
+    }
+
     @GameTest(template = "empty", templateNamespace = "virtualores_test", timeoutTicks = 200)
     public static void runtimeAndMixins(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
@@ -70,6 +118,7 @@ public final class RuntimeGameTests {
         dimensionProfiles(level);
         multipleHosts();
         surfaceDepthProfiles(level);
+        worldPresetIsolation(level);
         // Isolated reusable GameTest directories may retain the explicit disabled fixture below.
         // The fresh-world verification run must already be enabled before this test-only reset.
         if(!runtime.settings.enabled())runtime.settings.setEnabled(true);

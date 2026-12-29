@@ -30,6 +30,7 @@ public final class VirtualOres {
     private static final ConcurrentHashMap<ServerLevel, RuntimeWorld> WORLDS = new ConcurrentHashMap<>();
 
     public VirtualOres(IEventBus modBus) {
+        WorldPresets.initialize(net.neoforged.fml.loading.FMLPaths.CONFIGDIR.get().resolve(WorldPresets.FILE));
         ATTACHMENTS.register(modBus);
         NeoForge.EVENT_BUS.addListener(this::levelLoad);
         NeoForge.EVENT_BUS.addListener(this::levelUnload);

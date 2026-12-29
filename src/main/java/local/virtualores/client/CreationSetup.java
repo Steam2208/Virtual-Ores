@@ -32,7 +32,9 @@ public final class CreationSetup {
                     net.minecraft.world.level.LevelHeightAccessor.create(type.minY(),type.height()),type.hasCeiling());
         });
     }
-    public static OreProfile profile(CreateWorldScreen screen) { return PROFILES.getOrDefault(screen, OreProfile.defaults()); }
+    public static OreProfile profile(CreateWorldScreen screen) {
+        return PROFILES.computeIfAbsent(screen, key -> local.virtualores.WorldPresets.defaults());
+    }
     public static void save(CreateWorldScreen screen, OreProfile profile) { PROFILES.put(screen, profile); }
 
     /** Append to the game's own row helper, inheriting its spacing and tab lifecycle. */
